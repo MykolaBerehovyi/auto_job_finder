@@ -48,14 +48,10 @@ class SelectField(tk.Frame):
 
     def paint(self):
         active = bool(self.popup) or self.hover
-        if self.dark:
-            fill, ink = ("#343450" if active else "#292941"), "#f5f3ff"
-            border, icon, muted = "#484862", "#c5c0e2", "#b1b3cb"
-        else:
-            fill, ink = ("#f4f1ff" if active else "#ffffff"), "#25243b"
-            border, icon, muted = "#d7d9e8", "#625783", "#6b7087"
+        fill, ink = ("#17296a" if active else "#0f1c45"), "#e9f1ff"
+        border, icon, muted = "#1c3a7a", "#7cc4ff", "#566690"
         if self.focus_get() == self.trigger or self.popup:
-            border = "#795be4"
+            border = "#35d0ff"
         self.configure(bg=fill, highlightbackground=border, highlightcolor=border)
         self.trigger.configure(bg=fill, fg=ink, activebackground=fill, activeforeground=ink,
                                disabledforeground=muted, cursor="" if self.disabled else "hand2",
@@ -85,17 +81,17 @@ class SelectField(tk.Frame):
         popup.withdraw()
         popup.overrideredirect(True)
         popup.transient(self.winfo_toplevel())
-        popup.configure(bg="#d7d9e8", padx=1, pady=1)
-        panel = tk.Frame(popup, bg="#ffffff", padx=4, pady=4)
+        popup.configure(bg="#2a5cc8", padx=1, pady=1)
+        panel = tk.Frame(popup, bg="#0a1330", padx=4, pady=4)
         panel.pack(fill="both", expand=True)
         self.panel_rows = []
         for index, choice in enumerate(self.values):
-            row = tk.Frame(panel, bg="#ffffff")
+            row = tk.Frame(panel, bg="#0a1330")
             row.pack(fill="x")
             marker = tk.Label(row, text="✓" if choice == self.variable.get() else " ",
-                              font=(FONT, 10, "bold"), fg="#5d43bf", width=2, bd=0)
+                              font=(FONT, 10, "bold"), fg="#35d0ff", width=2, bd=0)
             marker.pack(side="left", padx=(4, 3), pady=6)
-            title = tk.Label(row, text=choice, font=(FONT, 10), fg="#25243b", anchor="w", bd=0)
+            title = tk.Label(row, text=choice, font=(FONT, 10), fg="#e9f1ff", anchor="w", bd=0)
             title.pack(side="left", fill="x", expand=True, padx=(0, 9), pady=6)
             self.panel_rows.append((row, marker, title))
             for part in (row, marker, title):
@@ -129,7 +125,7 @@ class SelectField(tk.Frame):
     def highlight(self, index):
         self.cursor = max(0, min(index, len(self.panel_rows) - 1))
         for pos, (row, marker, title) in enumerate(self.panel_rows):
-            color = "#eeebff" if pos == self.cursor else "#ffffff"
+            color = "#12307a" if pos == self.cursor else "#0a1330"
             row.configure(bg=color)
             marker.configure(bg=color)
             title.configure(bg=color)

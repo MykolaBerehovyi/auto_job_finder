@@ -13,7 +13,7 @@ import database
 
 DEFAULTS = {
     "resume_name": "", "resume_text": "", "workua_resume": "",
-    "include_letter": False,
+    "include_letter": False, "animated_background": True,
     "letter_template": "Доброго дня! Зацікавила ваша вакансія.\n\n[Релевантний досвід]\n\nБуду радий обговорити деталі.",
     "letter_prompt": "Пиши на языке вакансии. Оставь 3–5 содержательных предложений, упомяни 1–2 подтверждённых факта из CV.",
     "question_count": 3, "limit": config.MAX_APPLICATIONS_PER_RUN,
@@ -127,6 +127,10 @@ def mark_form_issue(url, reason):
             ON CONFLICT(url) DO UPDATE SET form_issue=excluded.form_issue""", (url, reason))
 
 
+class SubmissionAlreadyStarted(RuntimeError):
+    """An earlier attempt exists; Work.ua history decides, never an automatic retry."""
+
+
 def start_submission(url, letter, resume):
     with database.connect() as connection:
         initialize(connection)
@@ -135,7 +139,15 @@ def start_submission(url, letter, resume):
                 submission='pending', sent_letter=excluded.sent_letter, sent_resume=excluded.sent_resume
             WHERE vacancy_workflow.submission IS NULL""", (url, letter, resume))
         if cursor.rowcount != 1:
-            raise RuntimeError("У этой вакансии уже есть попытка отправки. Проверьте историю Work.ua.")
+            raise SubmissionAlreadyStarted("У этой вакансии уже есть попытка отправки. Проверьте историю Work.ua.")
+
+
+def mark_unconfirmed(url):
+    """Treat an unconfirmed result as a possible send: it is never retried automatically."""
+    with database.connect() as connection:
+        initialize(connection)
+        connection.execute("""INSERT INTO vacancy_workflow (url, submission) VALUES (?, 'pending')
+            ON CONFLICT(url) DO UPDATE SET submission='pending' WHERE vacancy_workflow.submission IS NULL""", (url,))
 
 
 def confirm_submission(url):

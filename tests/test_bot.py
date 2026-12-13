@@ -61,12 +61,13 @@ class BotTests(unittest.TestCase):
         result, parses, calls = self.run_bot()
         self.assertEqual((result["already_applied"], parses, calls), (1, 0, 0))
 
-    def test_failed_application_remains_pending_and_retryable(self):
+    def test_unconfirmed_application_is_never_retried_automatically(self):
         result, _, calls = self.run_bot(success=False)
         self.assertEqual((result["failed"], calls), (1, 1))
         self.assertEqual(database.get_vacancy(self.vacancy["url"])["applied"], 0)
         result, _, calls = self.run_bot(success=True)
-        self.assertEqual((result["sent"], calls), (1, 1))
+        self.assertEqual((result["sent"], result["manual"], calls), (0, 1, 0))
+        self.assertEqual(database.get_vacancy(self.vacancy["url"])["applied"], 0)
 
     def test_dry_run_saves_without_applying(self):
         result, _, calls = self.run_bot(dry_run=True)

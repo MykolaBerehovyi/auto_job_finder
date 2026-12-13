@@ -6,19 +6,27 @@ import tkinter as tk
 from tkinter import font as tkfont, ttk
 
 from desktop_select import SelectField
+from desktop_sources import application_allowed
+from desktop_space import SpaceCanvas, StarField
 from desktop_typography import FONT
-INK = "#202138"
-MUTED = "#525970"
-BG = "#f3f4f9"
-WHITE = "#ffffff"
-LINE = "#e0e3ef"
-SIDEBAR = "#1b1b32"
-SIDEBAR_MUTED = "#b1b3cb"
-ACCENT = "#6145c4"
-ACCENT_DARK = "#4d35a4"
-PURPLE_WASH = "#eeebff"
-AMBER = "#7b490c"
-AMBER_WASH = "#fff3db"
+from workflow_store import load_settings
+INK = "#e9f1ff"
+MUTED = "#8ea6d3"
+BG = "#050918"          # deep space behind panels
+SURFACE = "#0a1330"     # solid glass panels
+SURFACE_RAISED = "#0f1c45"
+WHITE = "#ffffff"       # pure white: text on accent buttons
+LINE = "#1c3a7a"
+SIDEBAR = "#070e26"
+SIDEBAR_MUTED = "#8ea6d3"
+ACCENT = "#2b87ff"
+ACCENT_DARK = "#7cc4ff"  # light cyan: accent text on dark panels
+ACCENT_HOVER = "#59a6ff"
+GLOW = "#35d0ff"
+PURPLE_WASH = "#12307a"  # selected / highlighted rows
+AMBER = "#ffd078"
+AMBER_WASH = "#2b2210"
+FOOTER = "#060b20"
 
 JOB_STATES = {
     "Собрана": "Новая",
@@ -29,11 +37,11 @@ JOB_STATES = {
     "Требует внимания": "Требует внимания",
 }
 STATUS_COLORS = {
-    "Собрана": MUTED,
-    "Прошла ИИ-фильтр": ACCENT_DARK,
-    "Исключена": "#6b5267",
+    "Собрана": "#9fb6e2",
+    "Прошла ИИ-фильтр": "#6fc0ff",
+    "Исключена": "#c39be0",
     "Отправка не подтверждена": AMBER,
-    "Отклик подтверждён": "#166350",
+    "Отклик подтверждён": "#4fe6b0",
     "Требует внимания": AMBER,
 }
 RUN_STATES = {"ok": "Завершён", "attention": "Требует внимания", "errors": "Ошибка",
@@ -54,13 +62,20 @@ def display_date(value):
         return "—"
 
 
-def label(parent, text="", *, variable=None, bg=WHITE, fg=INK, size=10, bold=False, **kwargs):
+def label(parent, text="", *, variable=None, bg=SURFACE, fg=INK, size=10, bold=False, **kwargs):
     return tk.Label(parent, text=text, textvariable=variable, bg=bg, fg=fg,
                     font=(FONT, size, "bold" if bold else "normal"), anchor="w", **kwargs)
 
 
+def blend(first, second, amount):
+    mixed = [round(int(first[i:i + 2], 16) * (1 - amount) + int(second[i:i + 2], 16) * amount)
+             for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(mixed)
+
+
 def card(parent):
-    return tk.Frame(parent, bg=WHITE, highlightthickness=1, highlightbackground=LINE)
+    return tk.Frame(parent, bg=SURFACE, highlightthickness=1, highlightbackground=LINE,
+                    highlightcolor=LINE)
 
 
 def configure_styles(root):
@@ -69,30 +84,44 @@ def configure_styles(root):
     style = ttk.Style(root)
     style.theme_use("clam")
     for name, fill, hover, color, border in (
-        ("Primary", ACCENT, ACCENT_DARK, WHITE, ACCENT),
-        ("Secondary", WHITE, PURPLE_WASH, INK, LINE),
-        ("Alert", AMBER_WASH, "#ffe7b6", AMBER, "#ebc383"),
-        ("Nav", SIDEBAR, "#2a2a46", SIDEBAR_MUTED, SIDEBAR),
-        ("ActiveNav", "#39335a", "#463c6e", WHITE, "#39335a"),
+        ("Primary", ACCENT, ACCENT_HOVER, WHITE, "#6bb4ff"),
+        ("Secondary", SURFACE_RAISED, "#17296a", INK, LINE),
+        ("Alert", "#3a2d12", "#4d3b16", AMBER, "#8a6a2c"),
+        ("Nav", SIDEBAR, "#0d1a45", SIDEBAR_MUTED, SIDEBAR),
+        ("ActiveNav", "#10286a", "#15347f", WHITE, GLOW),
     ):
         style.configure(f"{name}.TButton", background=fill, foreground=color, bordercolor=border,
                         lightcolor=fill, darkcolor=fill, focuscolor=color, relief="flat",
                         font=(FONT, 10, "bold" if name in ("Primary", "ActiveNav", "Alert") else "normal"),
-                        padding=(12, 8), anchor="w")
-        style.map(f"{name}.TButton", background=[("disabled", "#ecebf1"), ("active", hover)],
-                  foreground=[("disabled", "#696e82")])
-    style.configure("Dashboard.Treeview", background=WHITE, fieldbackground=WHITE, foreground=INK,
-                    borderwidth=0, relief="flat", font=(FONT, 10), rowheight=36)
+                        padding=(12, 8), anchor="w" if name in ("Nav", "ActiveNav") else "center")
+        style.map(f"{name}.TButton", background=[("disabled", "#0c1534"), ("active", hover)],
+                  foreground=[("disabled", "#566690")], bordercolor=[("active", GLOW)])
+    style.configure("Dashboard.Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=INK,
+                    borderwidth=0, relief="flat", font=(FONT, 10), rowheight=36,
+                    bordercolor=SURFACE, lightcolor=SURFACE, darkcolor=SURFACE)
     style.map("Dashboard.Treeview", background=[("selected", PURPLE_WASH)],
-              foreground=[("selected", "#38206f")])
+              foreground=[("selected", WHITE)])
     style.configure("Dashboard.Treeview.Heading", font=(FONT, 9, "bold"), padding=(8, 8),
-                    background="#edf0f8", foreground=MUTED, borderwidth=0, relief="flat")
-    style.map("Dashboard.Treeview.Heading", background=[("active", "#e5e8f6")])
-    style.configure("Dashboard.TEntry", padding=(9, 7), fieldbackground=WHITE, foreground=INK,
-                    bordercolor=LINE, lightcolor=WHITE, darkcolor=WHITE)
-    style.map("Dashboard.TEntry", bordercolor=[("focus", ACCENT)])
-    style.configure("Dashboard.Vertical.TScrollbar", background="#d7daea", troughcolor=WHITE,
-                    bordercolor=WHITE, arrowsize=10, lightcolor="#d7daea", darkcolor="#d7daea")
+                    background="#0d1a45", foreground="#9cc2ff", borderwidth=0, relief="flat")
+    style.map("Dashboard.Treeview.Heading", background=[("active", "#14265f")])
+    style.configure("Dashboard.TEntry", padding=(9, 7), fieldbackground=SURFACE_RAISED, foreground=INK,
+                    insertcolor=GLOW, bordercolor=LINE, lightcolor=SURFACE_RAISED, darkcolor=SURFACE_RAISED)
+    style.map("Dashboard.TEntry", bordercolor=[("focus", GLOW)])
+    style.configure("TEntry", fieldbackground=SURFACE_RAISED, foreground=INK, insertcolor=GLOW,
+                    bordercolor=LINE, lightcolor=SURFACE_RAISED, darkcolor=SURFACE_RAISED)
+    style.configure("TSpinbox", fieldbackground=SURFACE_RAISED, foreground=INK, insertcolor=GLOW,
+                    arrowcolor=ACCENT_DARK, background=SURFACE_RAISED, bordercolor=LINE,
+                    lightcolor=SURFACE_RAISED, darkcolor=SURFACE_RAISED)
+    style.configure("TCheckbutton", background=BG, foreground=INK, focuscolor=BG,
+                    indicatorbackground=SURFACE_RAISED, indicatorforeground=GLOW)
+    style.map("TCheckbutton", background=[("active", BG)], foreground=[("active", WHITE)],
+              indicatorbackground=[("selected", ACCENT)])
+    style.configure("TPanedwindow", background="#050918")
+    style.configure("Sash", sashthickness=8, background="#050918", gripcount=0)
+    for name in ("Dashboard.Vertical.TScrollbar", "Vertical.TScrollbar"):
+        style.configure(name, background="#1d3772", troughcolor=SURFACE, bordercolor=SURFACE,
+                        arrowsize=10, lightcolor="#1d3772", darkcolor="#1d3772", arrowcolor=ACCENT_DARK)
+        style.map(name, background=[("active", "#2a4d9c")])
 
 
 class DashboardView:
@@ -110,20 +139,23 @@ class DashboardView:
         self.search = tk.StringVar(root)
         self.fit_filter = tk.StringVar(root, "Любая оценка")
         configure_styles(root)
+        self.sky = StarField(root)
+        self.apply_settings()
         self.build()
 
     def build(self):
         self.root.configure(bg=BG)
-        sidebar = tk.Frame(self.root, bg=SIDEBAR, width=190, padx=16, pady=23)
-        sidebar.pack(side="left", fill="y")
+        shell = SpaceCanvas(self.root, self.sky)
+        shell.pack(fill="both", expand=True)
+        sidebar = tk.Frame(shell, bg=SIDEBAR, width=200, padx=14, pady=20,
+                           highlightthickness=1, highlightbackground=LINE)
+        sidebar.pack(side="left", fill="y", padx=(16, 0), pady=16)
         sidebar.pack_propagate(False)
         branding = tk.Frame(sidebar, bg=SIDEBAR)
-        branding.pack(fill="x", pady=(1, 32))
-        logo = tk.Canvas(branding, width=34, height=34, bg=SIDEBAR, highlightthickness=0)
+        branding.pack(fill="x", pady=(1, 28))
+        logo = tk.Canvas(branding, width=40, height=40, bg=SIDEBAR, highlightthickness=0)
         logo.pack(side="left", padx=(0, 10))
-        logo.create_rectangle(1, 1, 33, 33, fill="#795aeb", outline="")
-        logo.create_line(9, 20, 14, 25, 25, 12, fill=WHITE, width=3,
-                         capstyle="round", joinstyle="round")
+        self.draw_planet(logo)
         label(branding, "Поиск работы", bg=SIDEBAR, fg=WHITE, size=12, bold=True).pack(side="left")
         self.nav = {}
         for name in ("Вакансии", ATTENTION_PAGE, "Запуски", "Статистика"):
@@ -133,7 +165,7 @@ class DashboardView:
             self.nav[name] = button
         source_box = tk.Frame(sidebar, bg=SIDEBAR)
         source_box.pack(side="bottom", fill="x")
-        tk.Frame(source_box, bg="#3a3b55", height=1).pack(fill="x", pady=(0, 12))
+        tk.Frame(source_box, bg=LINE, height=1).pack(fill="x", pady=(0, 12))
         label(source_box, "Источник", bg=SIDEBAR, fg=SIDEBAR_MUTED, size=9).pack(anchor="w")
         sources = tuple(self.app.sources_by_name)
         self.selector = None
@@ -142,38 +174,45 @@ class DashboardView:
                                         command=self.app.change_source)
             self.selector.pack(fill="x", pady=(5, 1))
         else:
-            label(source_box, sources[0], bg=SIDEBAR, fg=WHITE, size=11).pack(fill="x", pady=(4, 1))
+            label(source_box, sources[0], bg=SIDEBAR, fg=GLOW, size=11, bold=True).pack(fill="x", pady=(4, 1))
         self.action(source_box, "Настройки", self.app.settings, "ActiveNav").pack(fill="x", pady=(8, 1))
 
-        main = tk.Frame(self.root, bg=BG, padx=25, pady=20)
-        main.pack(side="left", fill="both", expand=True)
-        header = tk.Frame(main, bg=BG)
-        header.pack(fill="x", pady=(0, 12))
-        self.page_title = label(header, bg=BG, size=25, bold=True)
-        self.page_title.pack(side="left", anchor="w")
-        actions = tk.Frame(header, bg=BG)
-        actions.pack(side="right", anchor="e")
-        self.action(actions, "Обновить", self.app.refresh).pack(side="left", padx=(0, 6))
-        self.action(actions, "Только поиск", lambda: self.app.start("scan")).pack(side="left", padx=(0, 6))
-        self.action(actions, "Запустить отклики", lambda: self.app.start("run"), "Primary").pack(side="left")
+        main = SpaceCanvas(shell, self.sky)
+        main.pack(side="left", fill="both", expand=True, padx=22, pady=16)
+        self.header = SpaceCanvas(main, self.sky, height=62)
+        self.header.pack(fill="x", pady=(0, 8))
+        self.title_glow = self.header.create_text(2, 33, text="", anchor="w", fill="#1d57c9",
+                                                  font=(FONT, 26, "bold"))
+        self.title_text = self.header.create_text(0, 31, text="", anchor="w", fill=WHITE,
+                                                  font=(FONT, 26, "bold"))
+        self.header_buttons = []
+        for text, command, style in (("Запустить отклики", lambda: self.app.start("run"), "Primary"),
+                                     ("Только поиск", lambda: self.app.start("scan"), "Secondary"),
+                                     ("Обновить", self.app.refresh, "Secondary")):
+            button = self.action(self.header, text, command, style)
+            window = self.header.create_window(0, 31, window=button, anchor="e")
+            self.header_buttons.append((window, button))
+        self.header.bind("<Configure>", self.layout_header, add="+")
 
         self.alert_box = tk.Frame(main, bg=AMBER_WASH, highlightthickness=1,
-                                  highlightbackground="#ebd1a1", padx=12, pady=6)
+                                  highlightbackground="#8a6a2c", padx=12, pady=6)
         self.alert_action = self.action(self.alert_box, "Открыть вход", self.app.open_login, "Alert")
         self.alert_action.pack(side="right", padx=(10, 0))
         self.alert_text = label(self.alert_box, bg=AMBER_WASH, fg=AMBER, justify="left", wraplength=490)
         self.alert_text.pack(side="left", fill="x", expand=True)
         self.alert_box.bind("<Configure>", self.resize_alert)
 
-        status_bar = tk.Frame(main, bg=BG)
+        status_bar = tk.Frame(main, bg=FOOTER, padx=12, pady=5, highlightthickness=1,
+                              highlightbackground=LINE)
         status_bar.pack(side="bottom", fill="x", pady=(10, 0))
-        self.footer = label(status_bar, "Загрузка данных…", bg=BG, fg=MUTED, size=9,
+        self.footer = label(status_bar, "Загрузка данных…", bg=FOOTER, fg=MUTED, size=9,
                             justify="left", wraplength=760)
         self.footer.pack(side="left", fill="x", expand=True)
-        status_bar.bind("<Configure>", lambda event: self.footer.configure(wraplength=event.width))
-        self.pages_container = tk.Frame(main, bg=BG)
+        status_bar.bind("<Configure>", lambda event: self.footer.configure(wraplength=max(200, event.width - 30)))
+        self.pages_container = SpaceCanvas(main, self.sky)
         self.pages_container.pack(fill="both", expand=True)
-        self.pages = {name: tk.Frame(self.pages_container, bg=BG) for name in self.nav if name != ATTENTION_PAGE}
+        self.pages = {name: SpaceCanvas(self.pages_container, self.sky)
+                      for name in self.nav if name != ATTENTION_PAGE}
         self.pages[ATTENTION_PAGE] = self.pages["Вакансии"]
         self.build_jobs(self.pages["Вакансии"])
         self.build_runs(self.pages["Запуски"])
@@ -182,6 +221,28 @@ class DashboardView:
         self.navigate("Вакансии")
         self.root.bind("<F5>", lambda _event: self.app.refresh())
         self.root.bind("<Control-f>", self.focus_search)
+
+    def draw_planet(self, canvas):
+        """A small ringed planet; drawn from ovals so no image file is needed."""
+        canvas.create_oval(8, 8, 32, 32, fill="#1f6fe0", outline="")
+        canvas.create_oval(11, 10, 27, 24, fill="#3b98ff", outline="")
+        canvas.create_oval(14, 11, 22, 17, fill="#9fd4ff", outline="")
+        canvas.create_arc(1, 14, 39, 28, start=200, extent=140, style="arc", outline=GLOW, width=2)
+        canvas.create_arc(1, 14, 39, 28, start=20, extent=140, style="arc", outline="#8fe3ff", width=2)
+
+    def layout_header(self, event):
+        x = event.width
+        for window, button in self.header_buttons:
+            self.header.coords(window, x, event.height // 2)
+            x -= button.winfo_reqwidth() + 8
+        self.header.coords(self.title_glow, 2, event.height // 2 + 2)
+        self.header.coords(self.title_text, 0, event.height // 2)
+
+    def apply_settings(self):
+        try:
+            self.sky.set_animated(load_settings().get("animated_background", True))
+        except Exception:
+            pass
 
     def action(self, parent, text, command, style="Secondary"):
         button = ttk.Button(parent, text=text, command=command, style=f"{style}.TButton")
@@ -192,7 +253,8 @@ class DashboardView:
         if self.page:
             self.pages[self.page].pack_forget()
         self.page = page
-        self.page_title.configure(text=page)
+        self.header.itemconfigure(self.title_text, text=page)
+        self.header.itemconfigure(self.title_glow, text=page)
         self.pages[page].pack(fill="both", expand=True)
         if page == ATTENTION_PAGE:
             self.fit_row.pack(fill="x", before=self.jobs_count)
@@ -236,17 +298,19 @@ class DashboardView:
             self.action_buttons[0].configure(state="disabled")
 
     def metric_row(self, parent, entries):
-        row = tk.Frame(parent, bg=BG)
+        row = SpaceCanvas(parent, self.sky)
         row.pack(fill="x", pady=(0, 12))
+        accents = (GLOW, "#8f7bff", "#4fe6b0")
         for index, (key, name, caption) in enumerate(entries):
             tile = card(row)
-            tile.grid(row=0, column=index, sticky="nsew", padx=(0, 9) if index < len(entries) - 1 else 0)
+            tile.grid(row=0, column=index, sticky="nsew", padx=(0, 10) if index < len(entries) - 1 else 0)
             row.columnconfigure(index, weight=1, uniform="tile")
-            label(tile, name, fg=MUTED, size=9, bold=True).pack(fill="x", padx=13, pady=(8, 0))
-            value = label(tile, "—", size=19, bold=True)
-            value.pack(fill="x", padx=13)
+            tk.Frame(tile, bg=accents[index % len(accents)], height=2).pack(fill="x")
+            label(tile, name.upper(), fg=MUTED, size=8, bold=True).pack(fill="x", padx=14, pady=(9, 0))
+            value = label(tile, "—", size=22, bold=True, fg=WHITE)
+            value.pack(fill="x", padx=14)
             secondary = label(tile, caption, fg=MUTED, size=9)
-            secondary.pack(fill="x", padx=13, pady=(0, 8))
+            secondary.pack(fill="x", padx=14, pady=(0, 9))
             self.metrics[key] = (value, secondary)
 
     def metric_value(self, name, value, caption=None):
@@ -267,7 +331,7 @@ class DashboardView:
         split.add(listing, weight=3)
         split.add(detail, weight=2)
 
-        filters = tk.Frame(listing, bg=WHITE, padx=10, pady=8)
+        filters = tk.Frame(listing, bg=SURFACE, padx=10, pady=8)
         filters.pack(fill="x")
         label(filters, "Поиск", fg=MUTED, bold=True, size=9).pack(side="left", padx=(1, 8))
         self.search_entry = ttk.Entry(filters, textvariable=self.search, font=(FONT, 10), style="Dashboard.TEntry")
@@ -275,13 +339,13 @@ class DashboardView:
         self.search_entry.bind("<Escape>", lambda _event: self.search.set(""))
         self.status_select = SelectField(filters, self.status_filter, ("Все статусы", *JOB_STATES.values()))
         self.status_select.pack(side="right")
-        self.fit_row = tk.Frame(listing, bg=WHITE, padx=10, pady=3)
+        self.fit_row = tk.Frame(listing, bg=SURFACE, padx=10, pady=3)
         label(self.fit_row, "По резюме", fg=MUTED, size=9).pack(side="left", padx=(0, 7))
         self.fit_select = SelectField(self.fit_row, self.fit_filter, ("Любая оценка", *FIT_NAMES.values()))
         self.fit_select.pack(side="left")
         self.jobs_count = label(listing, "Поиск по названию, компании и описанию", fg=MUTED, size=9)
         self.jobs_count.pack(fill="x", padx=12, pady=(0, 5))
-        table_host = tk.Frame(listing, bg=WHITE)
+        table_host = tk.Frame(listing, bg=SURFACE)
         table_host.pack(fill="both", expand=True, padx=1, pady=(0, 1))
         self.job_table = self.tree(table_host, (
             ("title", "Вакансия", 245, True), ("company", "Компания", 105, True),
@@ -297,7 +361,7 @@ class DashboardView:
         self.status_filter.trace_add("write", self.render_jobs)
         self.fit_filter.trace_add("write", self.render_jobs)
 
-        body = tk.Frame(detail, bg=WHITE, padx=13, pady=12)
+        body = tk.Frame(detail, bg=SURFACE, padx=13, pady=12)
         body.pack(fill="both", expand=True)
         self.job_badge = label(body, "ВЫБЕРИТЕ ВАКАНСИЮ", fg=ACCENT_DARK, bg=PURPLE_WASH,
                                size=9, bold=True, padx=7, pady=3)
@@ -306,9 +370,9 @@ class DashboardView:
         self.job_title.pack(fill="x", pady=(7, 2))
         self.job_meta = label(body, fg=MUTED, justify="left", wraplength=300)
         self.job_meta.pack(fill="x")
-        actions = tk.Frame(body, bg=WHITE)
+        actions = tk.Frame(body, bg=SURFACE)
         actions.pack(fill="x", pady=(8, 6))
-        tools = tk.Frame(body, bg=WHITE)
+        tools = tk.Frame(body, bg=SURFACE)
         tools.pack(fill="x", pady=(0, 8))
         self.job_button = ttk.Button(actions, text="Открыть на сайте ↗", command=self.open_job,
                                      style="Secondary.TButton", state="disabled")
@@ -356,14 +420,15 @@ class DashboardView:
         tree.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         tree.pack(side="left", fill="both", expand=True)
-        tree.tag_configure("even", background="#f8f9fd")
+        tree.tag_configure("even", background="#0d1840")
         return tree
 
     def text_box(self, parent):
-        section = tk.Frame(parent, bg=WHITE)
+        section = tk.Frame(parent, bg=SURFACE)
         section.pack(fill="both", expand=True, pady=(8, 0))
-        widget = tk.Text(section, bg=WHITE, fg=INK, font=(FONT, 11), wrap="word",
-                         relief="flat", borderwidth=0, highlightthickness=0, padx=3, pady=5,
+        widget = tk.Text(section, bg=SURFACE, fg=INK, font=(FONT, 11), wrap="word",
+                         relief="flat", borderwidth=0, highlightthickness=0, padx=14, pady=5,
+                         insertbackground=GLOW, selectbackground="#1f4fb5", selectforeground=WHITE,
                          spacing1=2, spacing2=3, spacing3=5, width=12, height=5, state="disabled")
         bar = ttk.Scrollbar(section, orient="vertical", command=widget.yview,
                             style="Dashboard.Vertical.TScrollbar")
@@ -381,12 +446,12 @@ class DashboardView:
     def build_runs(self, page):
         listing = card(page)
         listing.pack(fill="both", expand=True)
-        actions = tk.Frame(listing, bg=WHITE, padx=13, pady=10)
+        actions = tk.Frame(listing, bg=SURFACE, padx=13, pady=10)
         actions.pack(fill="x")
         label(actions, "Журнал обработки", size=13, bold=True).pack(side="left")
         self.action(actions, "Войти в источник", lambda: self.app.start("login")).pack(side="right")
         self.action(actions, "Отбор без отправки", lambda: self.app.start("review")).pack(side="right", padx=6)
-        table_host = tk.Frame(listing, bg=WHITE)
+        table_host = tk.Frame(listing, bg=SURFACE)
         table_host.pack(fill="both", expand=True, padx=1, pady=1)
         self.run_table = self.tree(table_host, (
             ("when", "Время запуска", 165, True), ("kind", "Действие", 115, True),
@@ -408,18 +473,18 @@ class DashboardView:
         ))
         overview = card(page)
         overview.pack(fill="x")
-        header = tk.Frame(overview, bg=WHITE, padx=14, pady=12)
+        header = tk.Frame(overview, bg=SURFACE, padx=14, pady=12)
         header.pack(fill="x")
         label(header, "Вакансии по статусам", size=14, bold=True).pack(side="left")
         self.action(header, "Подробный отчёт ↗", lambda: self.app.start("report")).pack(side="right")
         self.bars = {}
         for state, name in JOB_STATES.items():
-            row = tk.Frame(overview, bg=WHITE)
+            row = tk.Frame(overview, bg=SURFACE)
             row.pack(fill="x", padx=15, pady=(0, 10))
             label(row, name, width=20, fg=MUTED).pack(side="left")
             value = label(row, "0", width=5, bold=True)
             value.pack(side="right", padx=(10, 0))
-            track = tk.Frame(row, bg="#eef0f8", height=9)
+            track = tk.Frame(row, bg="#13224f", height=9)
             track.pack(side="left", fill="x", expand=True, padx=8)
             bar = tk.Frame(track, bg=STATUS_COLORS[state])
             self.bars[state] = (bar, value)
@@ -427,7 +492,7 @@ class DashboardView:
         weekly = card(page)
         weekly.pack(fill="both", expand=True, pady=(10, 0))
         label(weekly, "Отправки за последние 7 дней", size=13, bold=True).pack(fill="x", padx=14, pady=(10, 2))
-        self.weekly_chart = tk.Canvas(weekly, bg=WHITE, highlightthickness=0, height=132)
+        self.weekly_chart = tk.Canvas(weekly, bg=SURFACE, highlightthickness=0, height=132)
         self.weekly_chart.pack(fill="both", expand=True, padx=14, pady=(0, 6))
         self.weekly_chart.bind("<Configure>", lambda _event: self.draw_weekly_chart())
 
@@ -458,9 +523,18 @@ class DashboardView:
             bar_width = min(30, width / 22)
             amount = counts[date]
             bar_height = max(3, (baseline - 20) * amount / max_day)
-            chart.create_rectangle(x - bar_width, baseline - bar_height, x + bar_width, baseline,
-                                   fill=ACCENT if amount else LINE, outline="")
-            chart.create_text(x, baseline - bar_height - 9, text=str(amount), fill=INK,
+            if amount:
+                steps = 12
+                for step in range(steps):  # vertical gradient from deep blue to cyan
+                    top = baseline - bar_height + bar_height * step / steps
+                    chart.create_rectangle(x - bar_width, top, x + bar_width,
+                                           top + bar_height / steps + 1, outline="",
+                                           fill=blend("#35d0ff", "#1f5fe0", step / (steps - 1)))
+            else:
+                chart.create_rectangle(x - bar_width, baseline - 3, x + bar_width, baseline,
+                                       fill=LINE, outline="")
+            chart.create_text(x, baseline - bar_height - 9, text=str(amount),
+                              fill=WHITE if amount else "#566690",
                               font=(FONT, 9, "bold"))
             chart.create_text(x, baseline + 11, text=date.strftime("%d.%m"), fill=MUTED, font=(FONT, 9))
 
@@ -602,8 +676,7 @@ class DashboardView:
         job = self.selected(self.job_table, self.job_rows)
         ready = bool(job and not getattr(self, "busy", False))
         self.review_button.configure(state="normal" if ready else "disabled")
-        self.send_button.configure(state="normal" if ready and not job.get("applied") and
-                                   not job.get("attention") and job["status"] != "Исключена" else "disabled")
+        self.send_button.configure(state="normal" if ready and application_allowed(job) else "disabled")
         self.letter_button.configure(state="normal" if job else "disabled")
         self.practice_button.configure(state="normal" if job else "disabled")
 

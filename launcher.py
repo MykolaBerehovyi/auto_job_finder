@@ -79,8 +79,10 @@ def render_menu(mode_id, ai_disabled=False, clear=True):
     print("Города: " + ", ".join(mode.get("cities", config.DEFAULT_CITIES)))
     ai_status = f"включён ({config.AI_MODEL})" if enabled else "отключён"
     print(f"ИИ: {ai_status}")
-    limit = config.MAX_APPLICATIONS_PER_RUN
-    print(f"Лимит попыток: {limit if limit is not None else 'без ограничения'}\n")
+    limit = config.HARD_MAX_APPLICATIONS_PER_RUN
+    if config.MAX_APPLICATIONS_PER_RUN is not None:
+        limit = min(limit, config.MAX_APPLICATIONS_PER_RUN)
+    print(f"Лимит попыток: {limit}\n")
     print("1. Начать отправку откликов")
     print("2. Проверить 3 вакансии без отправки откликов")
     print("3. Только собрать ссылки на вакансии")

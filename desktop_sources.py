@@ -16,6 +16,14 @@ from job_workflow import special_instruction
 from vacancy_rules import hard_exclusion
 
 
+BLOCKED_STATUSES = ("Исключена", "Отправка не подтверждена")
+
+
+def application_allowed(job):
+    """Single-vacancy sends only for vacancies that need no manual decision."""
+    return not (job.get("applied") or job.get("attention") or job.get("status") in BLOCKED_STATUSES)
+
+
 class WorkuaSource:
     name = "Work.ua"
     report_path = config.DB_PATH.parent / "reports" / "statistics.html"

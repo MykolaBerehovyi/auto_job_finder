@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import messagebox
 import webbrowser
 
-from desktop_sources import available_sources
+from desktop_sources import application_allowed, available_sources
 from desktop_view import DashboardView, display_date
 from run_logging import redact
 from desktop_tools import LetterDialog, PracticeDialog, SettingsDialog
@@ -30,7 +30,7 @@ class DesktopApp:
 
         root.title("Поиск работы")
         self.icon = tk.PhotoImage(master=root, width=24, height=24)
-        self.icon.put("#6145c4", to=(0, 0, 24, 24))
+        self.icon.put("#1f6fe0", to=(0, 0, 24, 24))
         for x, y in [(5 + i, 12 + i) for i in range(5)] + [(9 + i, 16 - i) for i in range(9)]:
             self.icon.put("#ffffff", to=(x, y, x + 3, y + 3))
         root.iconphoto(True, self.icon)
@@ -143,7 +143,11 @@ class DesktopApp:
             self.start("login")
 
     def settings(self):
-        SettingsDialog(self.root, self.source, (self.snapshot or {}).get("schedule"), self.refresh)
+        def changed():
+            self.view.apply_settings()
+            self.refresh()
+
+        SettingsDialog(self.root, self.source, (self.snapshot or {}).get("schedule"), changed)
 
     def open_letter(self, job):
         LetterDialog(self.root, job, self.apply_one)
@@ -152,7 +156,7 @@ class DesktopApp:
         PracticeDialog(self.root, job)
 
     def apply_one(self, job):
-        if job.get("attention") or job.get("applied"):
+        if not application_allowed(job):
             return False
         return self.start("apply_one", job["url"])
 

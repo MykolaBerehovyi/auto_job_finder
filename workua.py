@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote, urljoin, urlparse
 import config
 from browser import challenge_visible, manual_action, navigate, wait_for_manual_checks
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from vacancy_rules import hard_exclusion
+from vacancy_rules import hard_exclusion, special_instruction
 
 # These selectors were inspected in an authenticated browser, including one
 # real submission and the site's confirmation for that vacancy.
@@ -94,6 +94,21 @@ def get_all_vacancy_links(page, query, city="Вся Україна"):
     return list(links)
 
 
+def description_text(description):
+    """Description text plus hidden contact/form link targets, so rules can see them."""
+    text = description.inner_text().strip()
+    links = []
+    for href in description.locator("a[href]").evaluate_all("links => links.map(a => a.href)"):
+        link = urlparse(href)
+        if link.scheme == "mailto" or (link.scheme in ("http", "https") and
+                link.hostname in {"docs.google.com", "forms.google.com", "forms.gle", "t.me", "telegram.me"}):
+            if href not in text and href not in links:
+                links.append(href)
+    if links:
+        text += "\n\n" + "\n".join(links)
+    return text
+
+
 def parse_vacancy(page, url, query):
     canonical_url = canonical_vacancy_url(url)
     if not canonical_url:
@@ -106,16 +121,7 @@ def parse_vacancy(page, url, query):
     description = page.locator("#job-description")
     description.wait_for(state="visible")
     company = page.locator('a[href^="/jobs/by-company/"][title^="Робота в "]').first
-    text = description.inner_text().strip()
-    links = []
-    for href in description.locator("a[href]").evaluate_all("links => links.map(a => a.href)"):
-        link = urlparse(href)
-        if link.scheme == "mailto" or (link.scheme in ("http", "https") and
-                link.hostname in {"docs.google.com", "forms.google.com", "forms.gle", "t.me", "telegram.me"}):
-            if href not in text and href not in links:
-                links.append(href)
-    if links:
-        text += "\n\n" + "\n".join(links)
+    text = description_text(description)
     return {
         "workua_id": canonical_url.rstrip("/").rsplit("/", 1)[1],
         "title": title.inner_text().strip(),
@@ -156,8 +162,14 @@ def fill_cover_letter(modal, letter):
         raise VacancyRequiresAttention("Work.ua изменил сопроводительное письмо при заполнении.")
 
 
-def apply_to_vacancy(page, vacancy, *, letter="", resume_title="", on_submit=None):
-    """Submit once through Work.ua's UI; never retry a pending submission."""
+def apply_to_vacancy(page, vacancy, *, letter="", resume_title="", on_submit=None, strict=None):
+    """Submit once through Work.ua's UI; never retry a pending submission.
+
+    on_submit runs right before the single click and records the attempt.
+    strict (default: on_submit is given) sends anything unusual to manual
+    review instead of waiting for a person in the browser.
+    """
+    strict = (on_submit is not None) if strict is None else strict
     if canonical_vacancy_url(page.url) != vacancy["url"]:
         navigate(page, vacancy["url"])
     wait_for_manual_checks(page)
@@ -170,7 +182,7 @@ def apply_to_vacancy(page, vacancy, *, letter="", resume_title="", on_submit=Non
 
     button = page.locator('[data-open-react-send-resume-modal="true"]').first
     if not button.is_visible():
-        if on_submit:
+        if strict:
             raise VacancyRequiresAttention("На странице нет стандартной формы Work.ua. Проверьте способ отклика.")
         raise RuntimeError("apply button not found")
     button.click()
@@ -223,28 +235,29 @@ def apply_to_vacancy(page, vacancy, *, letter="", resume_title="", on_submit=Non
         "button", name="Надіслати", exact=True, include_hidden=True
     )
     if not submit.is_visible() or not submit.is_enabled():
-        if on_submit:
+        if strict:
             raise VacancyRequiresAttention("Отправка формы недоступна. Откройте вакансию и проверьте анкету.")
         raise RuntimeError("send button not available")
     if letter:
         fill_cover_letter(modal, letter)
     form = modal.locator("form")
     if not form.evaluate("form => form.checkValidity()"):
-        if on_submit:
+        if strict:
             raise VacancyRequiresAttention("В анкете Work.ua нужно заполнить дополнительные поля.")
         manual_action(page, "Work.ua requires additional form fields. Complete them manually.")
         if application_confirmed(page, vacancy):
             return True
         if not form.evaluate("form => form.checkValidity()"):
             raise RuntimeError("required application fields are incomplete")
+    # Last look at the live page. If it cannot be re-read, the vacancy is not sent.
     title, description = page.locator("#h1-name"), page.locator("#job-description")
     if title.count() != 1 or description.count() != 1:
-        if on_submit:
-            raise VacancyRequiresAttention("Не удалось повторно проверить вакансию перед отправкой.")
-    else:
-        current = {**vacancy, "title": title.inner_text(), "description": description.inner_text()}
-        if reason := hard_exclusion(current):
-            raise VacancyExcluded(reason)
+        raise VacancyRequiresAttention("Не удалось повторно проверить вакансию перед отправкой.")
+    current = {**vacancy, "title": title.inner_text(), "description": description_text(description)}
+    if reason := hard_exclusion(current):
+        raise VacancyExcluded(reason)
+    if instruction := special_instruction(current):
+        raise VacancyRequiresAttention(f"Работодатель просит действия вне формы Work.ua: «{instruction}»")
     if on_submit:
         on_submit()
     submit.click()  # Exactly one click; a timeout must never trigger another send.

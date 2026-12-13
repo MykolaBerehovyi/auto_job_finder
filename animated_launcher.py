@@ -239,8 +239,9 @@ class AnimatedLauncher:
             self.action_buttons.append(button)
         self.label(panel, "Проверка и сбор ссылок не отправляют отклики.", 9, c["muted"],
                    wraplength=320, justify="left").pack(anchor="w", pady=(0, 5))
-        limit = config.MAX_APPLICATIONS_PER_RUN
-        self.label(panel, f"Лимит попыток: {limit if limit is not None else 'без ограничений'}",
+        limit = min(config.HARD_MAX_APPLICATIONS_PER_RUN,
+                    config.MAX_APPLICATIONS_PER_RUN or config.HARD_MAX_APPLICATIONS_PER_RUN)
+        self.label(panel, f"Лимит попыток: {limit}",
                    9, c["secondary"]).pack(anchor="w", pady=(5, 0))
 
         log_box = tk.Frame(self.root, bg=c["panel"], padx=15, pady=10)
