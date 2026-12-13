@@ -61,7 +61,10 @@ MODES = {
     },
 }
 DEFAULT_MODE = "civilian"
-MAX_APPLICATIONS_PER_RUN = 50  # None disables the limit.
+MAX_APPLICATIONS_PER_RUN = 50
+# Absolute ceiling of application attempts in one run. Settings, --limit and
+# None can only lower it; nothing raises it.
+HARD_MAX_APPLICATIONS_PER_RUN = 50
 APPLICATION_DELAY = (3, 7)
 REQUEST_DELAY = (1.5, 3)  # Sequential Work.ua navigation; no concurrent site requests.
 AI_MODEL = os.environ.get("AI_MODEL", "gpt-5-nano")

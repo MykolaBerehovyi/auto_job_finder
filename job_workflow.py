@@ -10,7 +10,7 @@ from ai_filter import reject_duplicate_keys
 import config
 from run_logging import save_ai_diagnostic
 import workflow_store as store
-from vacancy_rules import hard_exclusion
+from vacancy_rules import hard_exclusion, special_instruction
 
 
 FIT = ("match", "review", "mismatch", "unknown")
@@ -119,23 +119,29 @@ def job_text(job):
     return {field: job.get(field) or "" for field in ("title", "company", "description")}
 
 
-def special_instruction(job):
-    patterns = (
-        r"(docs|forms)\.google\.com/|forms\.gle/|(?:https?://)?(?:t\.me|telegram\.me)/",
-        r"(?:тестов[а-яіїє]+\s+(?:завдан|задан)|test assignment|take.home (?:test|task)|coding challenge)",
-        r"mailto:|(?:заповн|заполн|fill out|complete).{0,40}(?:форм|анкет|questionnaire|form)",
-        r"(?:напиш|пишіть|надсила|отправ|send |contact ).{0,80}(?:[тt][гg]\b|telegram|телеграм|email|e-mail|пошт|почт|@)",
-    )
-    for line in (job.get("description") or "").splitlines():
-        if any(re.search(pattern, line, re.IGNORECASE) for pattern in patterns):
-            return line.strip()[:500]
-    return ""
+def enforce_rules(job, result):
+    """Deterministic rules override the model's answer and any cached review."""
+    result = dict(result)
+    if reason := hard_exclusion(job):
+        return {"exclude": True, "manual": False, "fit": "mismatch", "reason": reason,
+                "evidence": "", "next_step": "", "letter": ""}
+    if result.get("role_type") in {"teaching", "military", "other_role"}:
+        result["exclude"] = True
+    if result.get("role_type") == "uncertain" or (result.get("next_step") or "").strip() \
+            or (result.get("evidence") or "").strip():
+        result["manual"] = True
+    if instruction := special_instruction(job):
+        result["manual"] = True
+        result["evidence"] = instruction
+        result["next_step"] = result.get("next_step") or "Проверьте инструкцию работодателя."
+    if result["exclude"]:
+        result["letter"] = ""
+    return result
 
 
 def assess(job, settings):
     if reason := hard_exclusion(job):
-        result = {"exclude": True, "manual": False, "fit": "mismatch", "reason": reason,
-                  "evidence": "", "next_step": "", "letter": ""}
+        result = enforce_rules(job, {})
         store.save_review(job["url"], "", result)
         return result
     data = {"vacancy": job_text(job), "cv": settings["resume_text"],
@@ -148,7 +154,12 @@ def assess(job, settings):
     url = job["url"]
     existing = store.read_job(url)
     if existing.get("fingerprint") == fingerprint and existing.get("review"):
-        return existing["review"]
+        # A review saved before a rule was added must not let the vacancy through.
+        cached = existing["review"]
+        checked = enforce_rules(job, cached) if "exclude" in cached else cached
+        if checked != cached:
+            store.save_review(url, fingerprint, checked)
+        return checked
     instruction = special_instruction(job)
     if not re.search(r"(?<![A-Za-z0-9])python(?![A-Za-z])",
                      data["vacancy"]["title"] + "\n" + data["vacancy"]["description"], re.IGNORECASE):
@@ -164,17 +175,10 @@ def assess(job, settings):
                     "reason": "Соответствие ещё не проверено.", "evidence": instruction,
                     "next_step": "Проверьте инструкцию работодателя.", "letter": ""})
             raise
-        if result["role_type"] in {"teaching", "military", "other_role"}:
-            result["exclude"] = True
-        if result["role_type"] == "uncertain" or result["next_step"].strip() or result["evidence"].strip():
-            result["manual"] = True
-        if instruction:
-            result["manual"] = True
-            result["evidence"] = instruction
-            result["next_step"] = result["next_step"] or "Проверьте инструкцию работодателя."
+        result = enforce_rules(job, result)
         if not data["cv"]:
             result["fit"] = "unknown"
-        if not data["write_letter"] or result["exclude"]:
+        if not data["write_letter"]:
             result["letter"] = ""
     store.save_review(url, fingerprint, result)
     return result

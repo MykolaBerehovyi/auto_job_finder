@@ -16,10 +16,38 @@ import workflow_store
 from run_logging import capture_run
 from browser import ManualActionRequired, open_browser, open_manual_login, unattended_mode
 from runtime_control import AlreadyRunning, clear_attention, exclusive_run, record_attention
+from vacancy_rules import hard_exclusion, special_instruction
+
+
+def effective_limit(limit):
+    """Attempts per run never exceed the hard ceiling, whatever the settings or CLI say."""
+    ceiling = config.HARD_MAX_APPLICATIONS_PER_RUN
+    return ceiling if limit is None else min(limit, ceiling)
+
+
+def submission_block(vacancy):
+    """Last deterministic gate before the form is opened, for every mode and entry point.
+
+    Returns (kind, reason) or None. It does not depend on the AI review or its cache.
+    """
+    state = workflow_store.read_job(vacancy["url"])
+    if state.get("submission"):
+        return "manual", ("Предыдущая отправка не подтверждена или уже выполнена. "
+                          "Проверьте историю откликов Work.ua; автоповтор отключён.")
+    if reason := hard_exclusion(vacancy):
+        return "excluded", reason
+    if state.get("form_issue"):
+        return "manual", state["form_issue"]
+    if instruction := special_instruction(vacancy):
+        return "manual", f"Работодатель просит действия вне формы Work.ua: «{instruction}»"
+    return None
 
 
 def run(page, *, mode=None, mode_id="unfiltered", dry_run=False, search_only=False,
         limit=None, max_vacancies=None, vacancy_url=None):
+    requested_limit, limit = limit, effective_limit(limit)
+    if requested_limit is not None and requested_limit > limit:
+        print(f"Application attempt limit lowered from {requested_limit} to {limit}", flush=True)
     if mode is None:
         mode = {"queries": config.SEARCH_QUERIES, "cities": ["Вся Україна"]}
     stats = {"found": 0, "new": 0, "already_applied": 0, "sent": 0,
@@ -108,6 +136,20 @@ def run(page, *, mode=None, mode_id="unfiltered", dry_run=False, search_only=Fal
             if limit is not None and attempts >= limit:
                 print("Application attempt limit reached")
                 break
+            blocked = submission_block(vacancy)
+            if blocked:
+                kind, reason = blocked
+                if kind == "excluded":
+                    workflow_store.save_review(vacancy["url"], "", {"exclude": True, "manual": False,
+                        "fit": "mismatch", "reason": reason, "evidence": "", "next_step": "", "letter": ""})
+                    stats["excluded"] += 1
+                    print(f"Excluded before submission: {vacancy['url']}: {reason}", flush=True)
+                else:
+                    if not workflow_store.read_job(vacancy["url"]).get("submission"):
+                        workflow_store.mark_form_issue(vacancy["url"], reason)
+                    stats["manual"] += 1
+                    print(f"Vacancy requires attention: {vacancy['url']}: {reason}", flush=True)
+                continue
             attempts += 1
             print(f"\nApplying [{index}/{len(pending)}]: {vacancy['title']}", flush=True)
             print(f"Vacancy URL: {vacancy['url']}", flush=True)
@@ -122,7 +164,12 @@ def run(page, *, mode=None, mode_id="unfiltered", dry_run=False, search_only=Fal
                         )
                     )
                 else:
-                    sent = workua.apply_to_vacancy(page, vacancy)
+                    # No cover letter or AI here, but the attempt is still recorded before the
+                    # click, so an unconfirmed send is never repeated by a later run.
+                    sent = workua.apply_to_vacancy(
+                        page, vacancy, strict=False,
+                        on_submit=lambda: workflow_store.start_submission(vacancy["url"], "", "")
+                    )
                 if sent:
                     previous = (use_workflow and workflow_store.read_job(vacancy["url"]).get("submission") != "pending")
                     if use_workflow:
@@ -135,6 +182,7 @@ def run(page, *, mode=None, mode_id="unfiltered", dry_run=False, search_only=Fal
                         stats["sent"] += 1
                         print("Application sent", flush=True)
                 else:
+                    workflow_store.mark_unconfirmed(vacancy["url"])
                     stats["failed"] += 1
                     print("Application failed: no confirmation from Work.ua", flush=True)
             except workua.VacancyExcluded as error:
@@ -144,6 +192,9 @@ def run(page, *, mode=None, mode_id="unfiltered", dry_run=False, search_only=Fal
                 print(f"Excluded before submission: {vacancy['url']}: {error}", flush=True)
             except workua.VacancyRequiresAttention as error:
                 workflow_store.mark_form_issue(vacancy["url"], str(error))
+                stats["manual"] += 1
+                print(f"Vacancy requires attention: {vacancy['url']}: {error}", flush=True)
+            except workflow_store.SubmissionAlreadyStarted as error:
                 stats["manual"] += 1
                 print(f"Vacancy requires attention: {vacancy['url']}: {error}", flush=True)
             except ManualActionRequired:
@@ -178,7 +229,7 @@ def review_pending(vacancies, settings, stats):
     for vacancy in vacancies:
         url = vacancy["url"]
         state = workflow_store.read_job(url)
-        if state.get("submission") == "pending":
+        if state.get("submission"):
             stats["manual"] += 1
             continue
         try:

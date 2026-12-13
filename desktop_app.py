@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import messagebox
 import webbrowser
 
-from desktop_sources import available_sources
+from desktop_sources import application_allowed, available_sources
 from desktop_view import DashboardView, display_date
 from run_logging import redact
 from desktop_tools import LetterDialog, PracticeDialog, SettingsDialog
@@ -152,7 +152,7 @@ class DesktopApp:
         PracticeDialog(self.root, job)
 
     def apply_one(self, job):
-        if job.get("attention") or job.get("applied"):
+        if not application_allowed(job):
             return False
         return self.start("apply_one", job["url"])
 

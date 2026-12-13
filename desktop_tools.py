@@ -7,6 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import config
 from desktop_view import BG, FONT, MUTED, WHITE, label
 import job_workflow
 from run_logging import redact
@@ -134,10 +135,11 @@ class SettingsDialog(Dialog):
         try:
             count = int(self.count.get())
             limit = int(self.limit.get())
-            if not 1 <= count <= 10 or not 0 <= limit <= 500:
+            if not 1 <= count <= 10 or not 0 <= limit <= config.HARD_MAX_APPLICATIONS_PER_RUN:
                 raise ValueError
         except ValueError:
-            self.status.configure(text="Укажите 1–10 вопросов и 0–500 попыток за запуск.")
+            self.status.configure(
+                text=f"Укажите 1–10 вопросов и 0–{config.HARD_MAX_APPLICATIONS_PER_RUN} попыток за запуск.")
             return
         template, prompt = self.text_value(self.template), self.text_value(self.prompt)
         if self.attach.get() and not (self.settings["resume_text"] and template and prompt):

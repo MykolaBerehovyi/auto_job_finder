@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import font as tkfont, ttk
 
 from desktop_select import SelectField
+from desktop_sources import application_allowed
 from desktop_typography import FONT
 INK = "#202138"
 MUTED = "#525970"
@@ -602,8 +603,7 @@ class DashboardView:
         job = self.selected(self.job_table, self.job_rows)
         ready = bool(job and not getattr(self, "busy", False))
         self.review_button.configure(state="normal" if ready else "disabled")
-        self.send_button.configure(state="normal" if ready and not job.get("applied") and
-                                   not job.get("attention") and job["status"] != "Исключена" else "disabled")
+        self.send_button.configure(state="normal" if ready and application_allowed(job) else "disabled")
         self.letter_button.configure(state="normal" if job else "disabled")
         self.practice_button.configure(state="normal" if job else "disabled")
 
