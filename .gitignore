@@ -1,0 +1,13 @@
+browser_data/
+workua.db
+workua.db-*
+.env
+__pycache__/
+.venv/
+.idea/
+artifacts/
+logs/
+.workua-run.lock
+reports/statistics.html
+reports/workua-vacancies-*.csv
+
