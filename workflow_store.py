@@ -13,7 +13,7 @@ import database
 
 DEFAULTS = {
     "resume_name": "", "resume_text": "", "workua_resume": "",
-    "include_letter": False,
+    "include_letter": False, "animated_background": True,
     "letter_template": "Доброго дня! Зацікавила ваша вакансія.\n\n[Релевантний досвід]\n\nБуду радий обговорити деталі.",
     "letter_prompt": "Пиши на языке вакансии. Оставь 3–5 содержательных предложений, упомяни 1–2 подтверждённых факта из CV.",
     "question_count": 3, "limit": config.MAX_APPLICATIONS_PER_RUN,

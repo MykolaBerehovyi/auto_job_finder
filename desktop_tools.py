@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import config
-from desktop_view import BG, FONT, MUTED, WHITE, label
+from desktop_view import BG, FONT, GLOW, INK, LINE, MUTED, SURFACE_RAISED, label
 import job_workflow
 from run_logging import redact
 import workflow_store as store
@@ -40,8 +40,10 @@ class Dialog:
         return button
 
     def text(self, parent, value="", height=4, fill=False):
-        box = tk.Text(parent, height=height, wrap="word", font=(FONT, 10), bg=WHITE,
-                      padx=8, pady=6, highlightthickness=1, highlightbackground="#e0e3ef", bd=0)
+        box = tk.Text(parent, height=height, wrap="word", font=(FONT, 10), bg=SURFACE_RAISED, fg=INK,
+                      insertbackground=GLOW, selectbackground="#1f4fb5", selectforeground="#ffffff",
+                      padx=8, pady=6, highlightthickness=1, highlightbackground=LINE,
+                      highlightcolor=GLOW, bd=0)
         box.insert("1.0", value)
         box.pack(fill="both" if fill else "x", expand=fill, pady=(3, 8))
         return box
@@ -97,6 +99,7 @@ class SettingsDialog(Dialog):
         self.resume = tk.StringVar(self.window, self.settings["resume_name"] or "Резюме не загружено")
         self.attach = tk.BooleanVar(self.window, self.settings["include_letter"])
         self.site_resume = tk.StringVar(self.window, self.settings["workua_resume"])
+        self.motion = tk.BooleanVar(self.window, self.settings["animated_background"])
         self.count = tk.StringVar(self.window, self.settings["question_count"])
         limit = self.settings["limit"]
         self.limit = tk.StringVar(self.window, "" if limit is None else limit)
@@ -111,6 +114,8 @@ class SettingsDialog(Dialog):
         ttk.Entry(self.body, textvariable=self.site_resume, style="Dashboard.TEntry").pack(fill="x")
         ttk.Checkbutton(self.body, text="Прикладывать сопроводительное к откликам",
                         variable=self.attach).pack(anchor="w", pady=(6, 2))
+        ttk.Checkbutton(self.body, text="Анимированное звёздное небо (параллакс)",
+                        variable=self.motion).pack(anchor="w", pady=(0, 2))
         label(self.body, "Шаблон письма", bg=BG).pack(fill="x")
         self.template = self.text(self.body, self.settings["letter_template"], height=4)
         label(self.body, "Как адаптировать шаблон", bg=BG).pack(fill="x")
@@ -146,7 +151,8 @@ class SettingsDialog(Dialog):
             self.status.configure(text="Для сопроводительных загрузите резюме и заполните шаблон и промпт.")
             return
         self.settings.update(question_count=count, limit=limit, workua_resume=self.site_resume.get().strip(),
-                             include_letter=self.attach.get(), letter_template=template, letter_prompt=prompt)
+                             include_letter=self.attach.get(), animated_background=self.motion.get(),
+                             letter_template=template, letter_prompt=prompt)
         try:
             store.save_settings(self.settings)
         except Exception as error:
